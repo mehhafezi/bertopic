@@ -1,0 +1,70 @@
+pip install bertopic
+import bertopic
+print(bertopic.__version__)
+import pandas as pd
+
+Upload extracted file from Scopus database with csv extenssion.
+
+df = pd.read_csv("/content/export_ac362c88-5002-4147-83c9-c07691559e78_2026-12-11T143454.356044525.csv")# add uploaded file address here.
+docs = (df["Title"].fillna("") + ". " + df["Abstract"].fillna("")).tolist()
+docs = [d.strip() for d in docs if len(d.strip()) > 20]  # حذف متن‌های خیلی کوتاه
+
+from bertopic import BERTopic
+topic_model = BERTopic(language="english", verbose=True)# In texts with other languages, Please change the languse to "language="multilingual"
+topics, probs = topic_model.fit_transform(docs)
+
+# جدول خلاصه موضوعات: شماره، تعداد اسناد، و برچسب
+topic_info = topic_model.get_topic_info()
+print(topic_info)
+
+# کلمات کلیدی یک موضوع خاص (مثلاً موضوع ۰)
+print(topic_model.get_topic(0))
+
+# اسناد نمایندهٔ هر موضوع (برای تفسیر کیفی بسیار مهم)
+print(topic_model.get_representative_docs(0))
+
+# Check if we have any valid topics (excluding the -1 outlier group) before plotting
+unique_topics = set(topics)
+if len(unique_topics) <= 1 and -1 in unique_topics:
+    print("Warning: All documents were classified as outliers (Topic -1). Plots cannot be generated.")
+    print("To fix this, retrain your BERTopic model with a smaller 'min_topic_size' (e.g., BERTopic(min_topic_size=3)).")
+else:
+    fig_topics = topic_model.visualize_topics()
+    fig_topics.show()
+
+    fig_barchart = topic_model.visualize_barchart(top_n_topics=10)
+    fig_barchart.show()
+
+    fig_heatmap = topic_model.visualize_heatmap()
+    fig_heatmap.show()
+
+
+topic_model.reduce_topics(docs, nr_topics=15)  # تلاش برای رسیدن به ۱۵ موضوع
+
+from umap import UMAP
+from hdbscan import HDBSCAN
+
+umap_model = UMAP(n_neighbors=15, n_components=5, min_dist=0.0, metric="cosine", random_state=42)
+hdbscan_model = HDBSCAN(min_cluster_size=30, metric="euclidean", cluster_selection_method="eom", prediction_data=True)
+
+topic_model = BERTopic(umap_model=umap_model, hdbscan_model=hdbscan_model, verbose=True)
+
+# Ensure the model is trained before saving
+if not hasattr(topic_model, "topics_") or topic_model.topics_ is None:
+    print("Training the model first...")
+    topics, probs = topic_model.fit_transform(docs)
+
+# ذخیره
+topic_model.save("my_bertopic_model", serialization="safetensors", save_ctfidf=True)
+print("Model saved successfully!")
+
+# بارگذاری
+from bertopic import BERTopic
+loaded_model = BERTopic.load("my_bertopic_model")
+
+timestamps = df["Year"].astype(str).tolist()  # همان ترتیب docs
+topics_over_time = topic_model.topics_over_time(docs, timestamps, nr_bins=10)
+topic_model.visualize_topics_over_time(topics_over_time)
+
+You can view a graph for topics over time
+
